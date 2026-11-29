@@ -595,7 +595,7 @@ pick() {
       --layout=reverse \
       --border=rounded \
       --prompt='termdeck> ' \
-      --header="$header   Ctrl-N: save   Ctrl-E: edit   Ctrl-U: update   Alt-Up/Down: reorder   Ctrl-D: delete" \
+      --header="$header   Ctrl-N: save   Ctrl-E: edit   Ctrl-U: update   Alt-Up/Down: reorder" \
       --no-multi
   ) || return 1
 
