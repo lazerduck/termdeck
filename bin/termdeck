@@ -316,6 +316,103 @@ print(f"removed {name!r} in {path}")
 PY
 }
 
+# Edit a saved command in place: update its command, description, and/or
+# name. Scope-aware like add/delete/reorder/run. Never creates a missing
+# commands file and never touches Taskfile entries (read-only). Writes
+# atomically (temp file + os.replace).
+edit_command() {
+  local scope= name= command= description= new_name= file
+  local have_global=false have_local=false
+
+  while (($#)); do
+    case $1 in
+      --global) have_global=true; scope=global ;;
+      --local) have_local=true; scope=local ;;
+      --name) shift; (($#)) || die '--name needs a value'; name=$1 ;;
+      --command) shift; (($#)) || die '--command needs a value'; command=$1 ;;
+      --description) shift; (($#)) || die '--description needs a value'; description=$1 ;;
+      --new-name) shift; (($#)) || die '--new-name needs a value'; new_name=$1 ;;
+      *) die "unknown edit option: $1" ;;
+    esac
+    shift
+  done
+
+  if $have_global && $have_local; then
+    die 'edit requires exactly one of --global or --local'
+  fi
+  [[ -n "$scope" ]] || die 'edit requires --global or --local'
+  [[ -n "$name" ]] || die 'edit requires --name'
+  [[ -n "$command" || -n "$description" || -n "$new_name" ]] || \
+    die 'edit requires at least one of --command, --description, or --new-name'
+  if [[ "$scope" == global ]]; then file=$GLOBAL_COMMANDS; else file=$LOCAL_COMMANDS; fi
+
+  python3 - "$file" "$name" "$command" "$description" "$new_name" <<'PY'
+import os
+import sys
+import tempfile
+import yaml
+
+path, name, command, description, new_name = sys.argv[1:]
+try:
+    with open(path, encoding="utf-8") as handle:
+        document = yaml.safe_load(handle) or {}
+except FileNotFoundError:
+    print(f"termdeck: command not found: {name}", file=sys.stderr)
+    raise SystemExit(1)
+except (OSError, yaml.YAMLError) as exc:
+    print(f"termdeck: cannot edit {path}: {exc}", file=sys.stderr)
+    raise SystemExit(1)
+
+if not isinstance(document, dict) or not isinstance(document.get("commands"), list):
+    print(f"termdeck: {path}: 'commands' must be a list", file=sys.stderr)
+    raise SystemExit(1)
+
+commands = document["commands"]
+index = next(
+    (position for position, entry in enumerate(commands)
+     if isinstance(entry, dict) and entry.get("name") == name),
+    None,
+)
+if index is None:
+    print(f"termdeck: command not found: {name}", file=sys.stderr)
+    raise SystemExit(1)
+
+target_name = new_name if new_name else name
+if target_name != name:
+    for position, other in enumerate(commands):
+        if position == index:
+            continue
+        if isinstance(other, dict) and other.get("name") == target_name:
+            print("termdeck: a command with that name already exists", file=sys.stderr)
+            raise SystemExit(1)
+
+entry = commands[index]
+if command:
+    entry["command"] = command
+if description:
+    entry["description"] = description
+if new_name:
+    entry["name"] = new_name
+
+document["version"] = document.get("version", 1)
+directory = os.path.dirname(path) or "."
+os.makedirs(directory, exist_ok=True)
+fd, temporary = tempfile.mkstemp(prefix=".termdeck-", suffix=".yaml", dir=directory, text=True)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        yaml.safe_dump(document, handle, sort_keys=False, allow_unicode=True)
+    os.replace(temporary, path)
+except BaseException:
+    try:
+        os.unlink(temporary)
+    except FileNotFoundError:
+        pass
+    raise
+
+print(f"updated {name!r} in {path}")
+PY
+}
+
 # Run a saved command by name, headlessly. Mirrors pick's execute primitive
 # (`builtin eval -- "$command"`), but sources the command from a saved global or
 # local entry instead of an fzf selection. Read-only: it never writes the
@@ -704,6 +801,7 @@ Usage: $PROGRAM [pick|list|add|reorder|delete|run|update|setup|doctor|version]
   list    Print the merged global and local catalog (--global/--local to filter by source)
   add     Add or update a Termdeck command
   delete  Delete a saved command with --global/--local and --name
+  edit    Edit a saved command with --global/--local, --name, and --command/--description/--new-name
   run     Run a saved global or local command or task by name
   reorder Move a saved command with --up, --down, --first, or --last
   update  Install the latest Termdeck release and report the version change
@@ -800,6 +898,12 @@ main() {
       python3 -c 'import yaml' >/dev/null 2>&1 || die 'Python package PyYAML is required'
       shift
       delete_command "$@"
+      ;;
+    edit)
+      require_command python3
+      python3 -c 'import yaml' >/dev/null 2>&1 || die 'Python package PyYAML is required'
+      shift
+      edit_command "$@"
       ;;
     run)
       require_command python3
