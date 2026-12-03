@@ -323,15 +323,16 @@ PY
 edit_command() {
   local scope= name= command= description= new_name= file
   local have_global=false have_local=false
+  local have_command=false have_description=false have_new_name=false
 
   while (($#)); do
     case $1 in
       --global) have_global=true; scope=global ;;
       --local) have_local=true; scope=local ;;
       --name) shift; (($#)) || die '--name needs a value'; name=$1 ;;
-      --command) shift; (($#)) || die '--command needs a value'; command=$1 ;;
-      --description) shift; (($#)) || die '--description needs a value'; description=$1 ;;
-      --new-name) shift; (($#)) || die '--new-name needs a value'; new_name=$1 ;;
+      --command) shift; (($#)) || die '--command needs a value'; command=$1; have_command=true ;;
+      --description) shift; (($#)) || die '--description needs a value'; description=$1; have_description=true ;;
+      --new-name) shift; (($#)) || die '--new-name needs a value'; new_name=$1; have_new_name=true ;;
       *) die "unknown edit option: $1" ;;
     esac
     shift
@@ -342,17 +343,23 @@ edit_command() {
   fi
   [[ -n "$scope" ]] || die 'edit requires --global or --local'
   [[ -n "$name" ]] || die 'edit requires --name'
-  [[ -n "$command" || -n "$description" || -n "$new_name" ]] || \
+  $have_command || $have_description || $have_new_name || \
     die 'edit requires at least one of --command, --description, or --new-name'
+  if $have_command && [[ -z "$command" ]]; then
+    die '--command must not be empty'
+  fi
+  if $have_new_name && [[ -z "$new_name" ]]; then
+    die '--new-name must not be empty'
+  fi
   if [[ "$scope" == global ]]; then file=$GLOBAL_COMMANDS; else file=$LOCAL_COMMANDS; fi
 
-  python3 - "$file" "$name" "$command" "$description" "$new_name" <<'PY'
+  python3 - "$file" "$name" "$command" "$description" "$new_name" "$have_command" "$have_description" "$have_new_name" <<'PY'
 import os
 import sys
 import tempfile
 import yaml
 
-path, name, command, description, new_name = sys.argv[1:]
+path, name, command, description, new_name, have_command, have_description, have_new_name = sys.argv[1:]
 try:
     with open(path, encoding="utf-8") as handle:
         document = yaml.safe_load(handle) or {}
@@ -377,7 +384,7 @@ if index is None:
     print(f"termdeck: command not found: {name}", file=sys.stderr)
     raise SystemExit(1)
 
-target_name = new_name if new_name else name
+target_name = new_name if have_new_name == "true" else name
 if target_name != name:
     for position, other in enumerate(commands):
         if position == index:
@@ -387,11 +394,11 @@ if target_name != name:
             raise SystemExit(1)
 
 entry = commands[index]
-if command:
+if have_command == "true":
     entry["command"] = command
-if description:
+if have_description == "true":
     entry["description"] = description
-if new_name:
+if have_new_name == "true":
     entry["name"] = new_name
 
 document["version"] = document.get("version", 1)
@@ -795,7 +802,7 @@ pick_result() {
 
 usage() {
   cat <<EOF
-Usage: $PROGRAM [pick|list|add|reorder|delete|run|update|setup|doctor|version]
+Usage: $PROGRAM [pick|list|add|reorder|delete|edit|run|update|setup|doctor|version]
 
   pick    Open the command palette and run the selected task (default)
   list    Print the merged global and local catalog (--global/--local to filter by source)

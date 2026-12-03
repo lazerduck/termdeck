@@ -107,6 +107,10 @@ termdeck reorder --local --name 'Start development' --down
 termdeck update
 ```
 
+`termdeck edit` updates only supplied fields. Use `--description ''` to clear a
+description, `--new-name 'New name'` to rename, or combine either with
+`--command 'new command'`. Empty commands and new names are rejected.
+
 Deleting from the picker (`Ctrl-D`) first shows a confirmation prompt with the
 selected command's name and scope; `Cancel` is the default and the configuration
 is left unchanged unless `Delete` is chosen explicitly. The CLI `delete` verb

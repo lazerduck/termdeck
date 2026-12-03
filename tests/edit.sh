@@ -241,4 +241,57 @@ cp Taskfile.yml "$fixture/task-before"
 "$root/bin/termdeck" edit --global --name Target --command 'echo x' >/dev/null
 assert_same Taskfile.yml "$fixture/task-before"
 
+
+# Explicit empty values differ from omitted fields; verify full documents in
+# both scopes, including metadata and unrelated entries, using real CLI calls.
+python3 - "$root/bin/termdeck" <<'PYTEST' || fail "explicit field regression"
+import copy
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import yaml
+
+binary = sys.argv[1]
+with tempfile.TemporaryDirectory() as temporary:
+    root = Path(temporary)
+    files = {scope: root / (scope + '.yaml') for scope in ('global', 'local')}
+    env = os.environ.copy()
+    env.update(TERMDECK_GLOBAL_COMMANDS=str(files['global']),
+               TERMDECK_LOCAL_COMMANDS=str(files['local']))
+    original = {'version': 7, 'metadata': {'keep': [1, 2]}, 'commands': [
+        {'name': 'Target', 'command': 'echo original', 'description': 'Keep or clear', 'extra': {'keep': True}},
+        {'name': 'Other', 'command': 'echo other', 'description': 'Unchanged'}]}
+    cases = [
+        (['--description', ''], {'description': ''}, None),
+        (['--description', '', '--command', 'echo changed'], {'description': '', 'command': 'echo changed'}, None),
+        (['--description', '', '--new-name', 'Renamed'], {'description': '', 'name': 'Renamed'}, None),
+        (['--command', 'echo changed'], {'command': 'echo changed'}, None),
+        (['--new-name', 'Renamed'], {'name': 'Renamed'}, None),
+        (['--command', ''], {}, '--command must not be empty'),
+        (['--command', '', '--description', 'Changed'], {}, '--command must not be empty'),
+        (['--new-name', ''], {}, '--new-name must not be empty'),
+        (['--new-name', '', '--command', 'echo changed'], {}, '--new-name must not be empty'),
+    ]
+    for scope in files:
+        other = 'local' if scope == 'global' else 'global'
+        for args, changes, error in cases:
+            for file in files.values():
+                file.write_text(yaml.safe_dump(original, sort_keys=False))
+            before = {key: file.read_bytes() for key, file in files.items()}
+            result = subprocess.run([binary, 'edit', '--' + scope, '--name', 'Target', *args],
+                                    env=env, cwd=root, capture_output=True, text=True)
+            context = (scope, args, result.returncode, result.stdout, result.stderr)
+            if error:
+                assert result.returncode == 1 and error in result.stderr and not result.stdout, context
+                assert files[scope].read_bytes() == before[scope], context
+            else:
+                assert result.returncode == 0 and not result.stderr, context
+                expected = copy.deepcopy(original)
+                expected['commands'][0].update(changes)
+                assert yaml.safe_load(files[scope].read_text()) == expected, context
+            assert files[other].read_bytes() == before[other], context
+PYTEST
+
 printf 'edit tests passed\n'
