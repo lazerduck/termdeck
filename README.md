@@ -75,6 +75,7 @@ does not walk up through parent directories.
 termdeck                   Open the palette
 termdeck add               Add a saved command using flags
 termdeck delete            Delete a saved command by name (non-interactive)
+termdeck edit               Edit a saved command by name (non-interactive)
 termdeck run                Run a saved command by name (non-interactive)
 termdeck reorder           Move a saved command within its global or local list
 termdeck update            Install the latest release and report its version
@@ -93,6 +94,7 @@ For example:
 termdeck add --global --name 'Docker: list all' --command 'docker ps -a'
 termdeck add --local --name 'Start development' --command 'npm run dev'
 termdeck delete --global --name 'Docker: list all'
+termdeck edit --global --name 'Docker: list all' --command 'docker ps -a --format table'
 termdeck run --global --name 'Docker: list all'
 termdeck run --global --name 'docker:list-all'
 termdeck run --global --name 'demo'
@@ -104,6 +106,10 @@ termdeck reorder --global --name 'Docker: list all' --first
 termdeck reorder --local --name 'Start development' --down
 termdeck update
 ```
+
+`termdeck edit` updates only supplied fields. Use `--description ''` to clear a
+description, `--new-name 'New name'` to rename, or combine either with
+`--command 'new command'`. Empty commands and new names are rejected.
 
 Deleting from the picker (`Ctrl-D`) first shows a confirmation prompt with the
 selected command's name and scope; `Cancel` is the default and the configuration

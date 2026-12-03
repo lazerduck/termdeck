@@ -166,5 +166,6 @@ PY
 # Deletion has its own fixtures and strict picker/confirmation assertions.
 "$root/tests/deletion.sh"
 "$root/tests/run.sh"
+"$root/tests/edit.sh"
 
 printf 'smoke test passed\n'
